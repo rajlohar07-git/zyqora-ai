@@ -1,7 +1,12 @@
 document.addEventListener("DOMContentLoaded", () => {
-  // Yahan apni API key daalo (GitHub Pages par blank hi rakhein taaki key leak na ho)
+  // GitHub Pages par key blank hi rakhein taaki secret leak na ho
   const GEMINI_API_KEY = "";
 
+  /** @typedef {"chat" | "image" | "video" | "voice"} ToolKey */
+  /** @typedef {{ title: string, desc: string, systemHint: string, chips: string[] }} ToolConfig */
+  /** @typedef {{ toolLabel: string, prompt: string, output: string, time: string }} HistoryEntry */
+
+  /** @type {Record<ToolKey, ToolConfig>} */
   const toolData = {
     chat: {
       title: "AI Chat",
@@ -49,29 +54,50 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
+  /** @type {ToolKey} */
   let currentTool = "chat";
+
+  /** @type {HistoryEntry[]} */
   const historyItems = [];
 
-  const toolCards = document.querySelectorAll("[data-tool]");
+  // Exact IDs matching your dashboard.html
+  /** @type {NodeListOf<HTMLElement>} */
+  const toolCards = document.querySelectorAll(".tab-btn[data-tool]");
   const activeToolTitle = document.getElementById("activeToolTitle");
   const activeToolDesc = document.getElementById("activeToolDesc");
-  const promptInput = document.getElementById("promptInput");
-  const quickChipsContainer = document.getElementById("quickChips");
-  const generateBtn = document.getElementById("generateBtn");
-  const clearBtn = document.getElementById("clearBtn");
-  const outputBox = document.getElementById("outputBox") || document.getElementById("outputPreview");
-  const copyBtn = document.getElementById("copyBtn");
-  const recentOutputsList = document.getElementById("recentOutputs");
+  const quickPrompts = document.getElementById("quickPrompts");
+  /** @type {HTMLTextAreaElement | null} */
+  const promptInput = /** @type {HTMLTextAreaElement | null} */ (
+    document.getElementById("promptInput")
+  );
+  /** @type {HTMLButtonElement | null} */
+  const generateBtn = /** @type {HTMLButtonElement | null} */ (
+    document.getElementById("generateBtn")
+  );
+  /** @type {HTMLButtonElement | null} */
+  const clearBtn = /** @type {HTMLButtonElement | null} */ (
+    document.getElementById("clearBtn")
+  );
+  const outputText = document.getElementById("outputText");
+  /** @type {HTMLButtonElement | null} */
+  const copyBtn = /** @type {HTMLButtonElement | null} */ (
+    document.getElementById("copyBtn")
+  );
+  const historyList = document.getElementById("historyList");
 
-  function getSelectedTool() {
-    if (toolData[currentTool]) return currentTool;
-    const activeCard = document.querySelector("[data-tool].active, [data-tool][aria-pressed='true']");
-    if (activeCard && toolData[activeCard.dataset.tool]) {
-      return activeCard.dataset.tool;
-    }
-    return "chat";
+  /**
+   * @param {string} value
+   * @returns {value is ToolKey}
+   */
+  function isToolKey(value) {
+    return value === "chat" || value === "image" || value === "video" || value === "voice";
   }
 
+  /**
+   * @param {ToolKey} toolKey
+   * @param {string} promptText
+   * @returns {string}
+   */
   function buildDemoResponse(toolKey, promptText) {
     const cleanPrompt = promptText.trim();
     const config = toolData[toolKey] || toolData.chat;
@@ -107,28 +133,29 @@ document.addEventListener("DOMContentLoaded", () => {
     return (
       `[${config.title} — Demo Preview]\n` +
       `Prompt: ${cleanPrompt}\n\n` +
-      `Yeh ZYQORA AI ka demo output hai kyunki abhi API key blank rakhi gayi hai. ` +
-      `Aapke prompt "${cleanPrompt}" ke mutabik structured response yahan dikh raha hai.`
+      `Yeh ZYQORA AI ka demo output hai kyunki abhi API key safe rakhne ke liye blank rakhi gayi hai. ` +
+      `Aapke prompt "${cleanPrompt}" ke mutabik structured response yahan bilkul sahi dikh raha hai!`
     );
   }
 
+  /**
+   * @param {ToolKey} toolKey
+   * @param {string} promptText
+   * @returns {Promise<string>}
+   */
   async function fetchGeminiResponse(toolKey, promptText) {
     const config = toolData[toolKey] || toolData.chat;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+      GEMINI_API_KEY
+    )}`;
 
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [
           {
-            parts: [
-              {
-                text: `${config.systemHint}\n\nUser Prompt: ${promptText}`
-              }
-            ]
+            parts: [{ text: `${config.systemHint}\n\nUser Prompt: ${promptText}` }]
           }
         ]
       })
@@ -139,11 +166,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const data = await response.json();
-    const text =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text || "")
-        .join("")
-        .trim() || "";
+    /** @type {Array<{ text?: string }>} */
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .map((/** @type {{ text?: string }} */ part) => part.text || "")
+      .join("")
+      .trim();
 
     if (!text) {
       throw new Error("Empty response from API");
@@ -152,34 +180,40 @@ document.addEventListener("DOMContentLoaded", () => {
     return text;
   }
 
+  /**
+   * @param {ToolKey} toolKey
+   */
   function renderChips(toolKey) {
-    if (!quickChipsContainer) return;
+    if (!quickPrompts) return;
     const config = toolData[toolKey] || toolData.chat;
-    quickChipsContainer.innerHTML = "";
+    quickPrompts.innerHTML = "";
 
-    config.chips.forEach((chipText) => {
+    config.chips.forEach((/** @type {string} */ chipText) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "chip-btn";
-      btn.textContent = chipText;
+      btn.className = "chip";
+      btn.dataset.prompt = chipText;
+      btn.textContent = chipText.length > 26 ? chipText.slice(0, 26) + "..." : chipText;
       btn.addEventListener("click", () => {
         if (promptInput) {
           promptInput.value = chipText;
           promptInput.focus();
         }
       });
-      quickChipsContainer.appendChild(btn);
+      quickPrompts.appendChild(btn);
     });
   }
 
+  /**
+   * @param {string} toolKey
+   */
   function setActiveTool(toolKey) {
-    currentTool = toolData[toolKey] ? toolKey : "chat";
+    currentTool = isToolKey(toolKey) ? toolKey : "chat";
     const config = toolData[currentTool];
 
     toolCards.forEach((card) => {
       const isMatch = card.dataset.tool === currentTool;
       card.classList.toggle("active", isMatch);
-      card.setAttribute("aria-pressed", String(isMatch));
     });
 
     if (activeToolTitle) activeToolTitle.textContent = config.title;
@@ -187,51 +221,47 @@ document.addEventListener("DOMContentLoaded", () => {
     renderChips(currentTool);
   }
 
-  function setOutputText(text) {
-    if (!outputBox) return;
-    if ("value" in outputBox && outputBox.tagName === "TEXTAREA") {
-      outputBox.value = text;
-    } else {
-      outputBox.textContent = text;
-    }
-  }
+  function renderHistory() {
+    if (!historyList) return;
+    historyList.innerHTML = "";
 
-  function getOutputText() {
-    if (!outputBox) return "";
-    if ("value" in outputBox && outputBox.tagName === "TEXTAREA") {
-      return outputBox.value;
+    if (historyItems.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty-msg";
+      empty.textContent = "No outputs yet. Generate something above!";
+      historyList.appendChild(empty);
+      return;
     }
-    return outputBox.textContent || "";
-  }
-
-  function renderRecentOutputs() {
-    if (!recentOutputsList) return;
-    recentOutputsList.innerHTML = "";
 
     historyItems.forEach((item) => {
       const card = document.createElement("div");
-      card.className = "recent-item";
+      card.className = "history-item";
 
       const meta = document.createElement("div");
-      meta.className = "recent-meta";
+      meta.className = "history-meta";
       meta.textContent = `${item.toolLabel} • ${item.time}`;
 
       const promptEl = document.createElement("p");
-      promptEl.className = "recent-prompt";
+      promptEl.className = "history-prompt";
       promptEl.textContent = `Prompt: ${item.prompt}`;
 
       const outEl = document.createElement("p");
-      outEl.className = "recent-output";
+      outEl.className = "history-output";
       outEl.textContent = item.output;
 
       card.appendChild(meta);
       card.appendChild(promptEl);
       card.appendChild(outEl);
-      recentOutputsList.appendChild(card);
+      historyList.appendChild(card);
     });
   }
 
-  function addToRecentOutputs(toolKey, promptText, outputText) {
+  /**
+   * @param {ToolKey} toolKey
+   * @param {string} promptText
+   * @param {string} resultText
+   */
+  function addToHistory(toolKey, promptText, resultText) {
     const config = toolData[toolKey] || toolData.chat;
     const nowTime = new Date().toLocaleTimeString([], {
       hour: "2-digit",
@@ -241,7 +271,7 @@ document.addEventListener("DOMContentLoaded", () => {
     historyItems.unshift({
       toolLabel: config.title,
       prompt: promptText,
-      output: outputText,
+      output: resultText,
       time: nowTime
     });
 
@@ -249,15 +279,14 @@ document.addEventListener("DOMContentLoaded", () => {
       historyItems.pop();
     }
 
-    renderRecentOutputs();
+    renderHistory();
   }
 
   async function handleGenerate() {
-    const toolKey = getSelectedTool();
-    const promptText = promptInput ? promptInput.value.trim() : "";
+    const promptVal = promptInput ? promptInput.value.trim() : "";
 
-    if (!promptText) {
-      setOutputText("Pehle upar koi prompt ya sawal likhein.");
+    if (!promptVal) {
+      if (outputText) outputText.textContent = "⚠️ Pehle upar koi prompt ya sawal likhein.";
       return;
     }
 
@@ -265,21 +294,21 @@ document.addEventListener("DOMContentLoaded", () => {
       generateBtn.disabled = true;
       generateBtn.textContent = "Generating...";
     }
-    setOutputText("Generating output...");
+    if (outputText) outputText.textContent = "Generating output...";
 
     let finalOutput = "";
 
     try {
       if (!GEMINI_API_KEY.trim()) {
-        finalOutput = buildDemoResponse(toolKey, promptText);
+        finalOutput = buildDemoResponse(currentTool, promptVal);
       } else {
-        finalOutput = await fetchGeminiResponse(toolKey, promptText);
+        finalOutput = await fetchGeminiResponse(currentTool, promptVal);
       }
-    } catch (err) {
-      finalOutput = buildDemoResponse(toolKey, promptText);
+    } catch (_) {
+      finalOutput = buildDemoResponse(currentTool, promptVal);
     } finally {
-      setOutputText(finalOutput);
-      addToRecentOutputs(toolKey, promptText, finalOutput);
+      if (outputText) outputText.textContent = finalOutput;
+      addToHistory(currentTool, promptVal, finalOutput);
       if (generateBtn) {
         generateBtn.disabled = false;
         generateBtn.textContent = "Generate";
@@ -287,38 +316,43 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // Tool tab switching
   toolCards.forEach((card) => {
     card.addEventListener("click", () => {
-      setActiveTool(card.dataset.tool);
+      if (card.dataset.tool) {
+        setActiveTool(card.dataset.tool);
+      }
     });
   });
 
+  // Generate button
   if (generateBtn) {
     generateBtn.addEventListener("click", handleGenerate);
   }
 
+  // Clear button
   if (clearBtn) {
     clearBtn.addEventListener("click", () => {
       if (promptInput) promptInput.value = "";
-      setOutputText("");
+      if (outputText) outputText.textContent = "Your AI output will appear here...";
       if (promptInput) promptInput.focus();
     });
   }
 
+  // Copy button
   if (copyBtn) {
     copyBtn.addEventListener("click", async () => {
-      const textToCopy = getOutputText().trim();
-      if (!textToCopy) return;
+      const textToCopy = outputText ? (outputText.textContent || "").trim() : "";
+      if (!textToCopy || textToCopy === "Your AI output will appear here...") return;
 
       try {
         await navigator.clipboard.writeText(textToCopy);
-        const oldLabel = copyBtn.textContent;
-        copyBtn.textContent = "Copied";
+        copyBtn.textContent = "Copied!";
         setTimeout(() => {
-          copyBtn.textContent = oldLabel || "Copy";
+          copyBtn.textContent = "Copy";
         }, 1500);
       } catch (_) {
-        // Fallback if clipboard permission is blocked
+        // Clipboard fallback
       }
     });
   }
