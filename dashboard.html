@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — ZYQORA AI</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="logo"><a href="index.html">ZYQORA <span>AI</span></a></div>
+    <nav class="nav-links">
+      <a href="index.html">Home</a>
+      <a href="dashboard.html" class="active">Dashboard</a>
+    </nav>
+  </header>
+
+  <main class="dashboard-container">
+    <!-- Tool Selector Tabs -->
+    <section class="tool-tabs" id="toolTabs">
+      <button class="tab-btn active" data-tool="chat">💬 AI Chat</button>
+      <button class="tab-btn" data-tool="image">🎨 AI Image</button>
+      <button class="tab-btn" data-tool="video">🎬 AI Video</button>
+      <button class="tab-btn" data-tool="voice">🎙️ AI Voice</button>
+    </section>
+
+    <!-- Main Workspace -->
+    <section class="workspace-card">
+      <div class="workspace-header">
+        <h2 id="activeToolTitle">AI Chat</h2>
+        <p id="activeToolDesc">Ask anything and get smart, structured responses.</p>
+      </div>
+
+      <!-- Quick Prompt Chips -->
+      <div class="quick-prompts" id="quickPrompts">
+        <button class="chip" data-prompt="Write a short cinematic YouTube intro script">YouTube Intro</button>
+        <button class="chip" data-prompt="Explain how AI works in simple Hindi">AI in Hindi</button>
+        <button class="chip" data-prompt="Give me 5 viral reel ideas for mobile gaming">Gaming Reels</button>
+      </div>
+
+      <!-- Prompt Input -->
+      <textarea
+        id="promptInput"
+        placeholder="Type your prompt here..."
+        rows="4"
+      ></textarea>
+
+      <!-- Action Buttons -->
+      <div class="action-row">
+        <button id="generateBtn" class="btn-primary">Generate</button>
+        <button id="clearBtn" class="btn-secondary">Clear</button>
+      </div>
+
+      <!-- Output Preview -->
+      <div class="output-box">
+        <div class="output-header">
+          <span>Output Preview</span>
+          <button id="copyBtn" class="btn-small">Copy</button>
+        </div>
+        <pre id="outputText">Your AI output will appear here...</pre>
+      </div>
+    </section>
+
+    <!-- Recent Outputs History -->
+    <section class="history-section">
+      <h3>Recent Outputs</h3>
+      <div id="historyList" class="history-list">
+        <p class="empty-msg">No outputs yet. Generate something above!</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+  <footer class="zyqora-footer">
+  <p>ZYQORA AI — Created by <strong>Raj Lohar</strong></p>
+</footer>
+<footer class="zyqora-footer">
+  <p>ZYQORA AI — Created by <strong>Raj Lohar</strong></p>
+  <p class="app-coming-soon">📱 Mobile App Coming Soon — Launching Very Soon!</p>
+</footer>
+
+</body>
+</html>
+
