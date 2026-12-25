@@ -1,41 +1,35 @@
 document.addEventListener("DOMContentLoaded", () => {
-  // 👇 Yahan apni API key daalo
+  // Yahan apni API key daalo (GitHub Pages par blank hi rakhein taaki key leak na ho)
   const GEMINI_API_KEY = "";
 
-  /**
-   * @typedef {"chat" | "image" | "video" | "voice"} ToolKey
-   * @typedef {{ title: string, desc: string, systemHint: string, chips: string[] }} ToolConfig
-   * @typedef {{ tool: string, prompt: string, output: string, time: string }} HistoryItem
-   */
-
-  /** @type {Record<ToolKey, ToolConfig>} */
   const toolData = {
-        chat: {
+    chat: {
       title: "AI Chat",
       desc: "Ask anything and get smart, structured responses.",
       systemHint:
-        "You are ZYQORA AI, created by Raj Lohar. If asked who made or created you, clearly say you were created by Raj Lohar. Answer clearly and helpfully in the same language the user asked.",
+        "You are ZYQORA AI, created by Raj Lohar. Give helpful, clear, and structured answers.",
       chips: [
         "Explain how AI works in simple Hindi",
         "Write a professional email for a job application",
         "Give me 5 productivity tips for daily study"
       ]
     },
-
     image: {
       title: "AI Image",
-      desc: "Generate detailed image prompts ready for AI art tools.",
-      systemHint: "Write a highly detailed, ready-to-use AI image generation prompt including style, lighting, camera angle, and quality.",
+      desc: "Generate detailed image prompts ready for image generators.",
+      systemHint:
+        "Write a highly detailed, ready-to-use image prompt with lighting, composition, and style.",
       chips: [
-        "Cyberpunk Surat city at night, neon lights, 8k",
-        "Cinematic portrait of an Indian gamer in dark room",
+        "Cyberpunk Surat city at night, neon lights, 8k cinematic",
+        "Cinematic portrait of an Indian gamer in dark moody lighting",
         "Minimalist futuristic logo for ZYQORA AI"
       ]
     },
     video: {
       title: "AI Video",
-      desc: "Create cinematic video scripts, scenes, and reel ideas.",
-      systemHint: "Create a short, engaging video script or reel storyboard with hook, scenes, and outro.",
+      desc: "Create cinematic video scripts, scenes, and hooks.",
+      systemHint:
+        "Create a short, engaging video script with hook, scenes, and voiceover.",
       chips: [
         "Write a short cinematic YouTube intro script",
         "Give me 5 viral reel ideas for mobile gaming",
@@ -44,260 +38,290 @@ document.addEventListener("DOMContentLoaded", () => {
     },
     voice: {
       title: "AI Voice",
-      desc: "Write natural voiceover scripts and audio hooks fast.",
-      systemHint: "Write a natural, spoken-style voiceover script with tone and pacing notes.",
+      desc: "Write clean, expressive voiceover and narration scripts.",
+      systemHint:
+        "Write a natural voiceover script with pacing and tone cues.",
       chips: [
-        "Motivational Hindi voiceover script for reels",
-        "Tech news anchor intro script in Hinglish",
-        "Calm storytelling opening line for YouTube"
+        "Write a calm motivational voiceover in Hindi",
+        "Create a tech product launch narration script",
+        "Write a dramatic story intro voiceover"
       ]
     }
   };
 
-  /** @type {ToolKey} */
   let currentTool = "chat";
+  const historyItems = [];
 
-  const tabBtns = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll(".tab-btn"));
-  const titleEl = document.getElementById("activeToolTitle");
-  const descEl = document.getElementById("activeToolDesc");
-  const chipsContainer = document.getElementById("quickPrompts");
-  const promptInput = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("promptInput"));
-  const generateBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("generateBtn"));
-  const clearBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("clearBtn"));
-  const copyBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("copyBtn"));
-  const outputText = document.getElementById("outputText");
-  const historyList = document.getElementById("historyList");
+  const toolCards = document.querySelectorAll("[data-tool]");
+  const activeToolTitle = document.getElementById("activeToolTitle");
+  const activeToolDesc = document.getElementById("activeToolDesc");
+  const promptInput = document.getElementById("promptInput");
+  const quickChipsContainer = document.getElementById("quickChips");
+  const generateBtn = document.getElementById("generateBtn");
+  const clearBtn = document.getElementById("clearBtn");
+  const outputBox = document.getElementById("outputBox") || document.getElementById("outputPreview");
+  const copyBtn = document.getElementById("copyBtn");
+  const recentOutputsList = document.getElementById("recentOutputs");
 
-  if (!generateBtn || !titleEl || !descEl || !chipsContainer || !promptInput || !clearBtn || !copyBtn || !outputText || !historyList) {
-    return;
+  function getSelectedTool() {
+    if (toolData[currentTool]) return currentTool;
+    const activeCard = document.querySelector("[data-tool].active, [data-tool][aria-pressed='true']");
+    if (activeCard && toolData[activeCard.dataset.tool]) {
+      return activeCard.dataset.tool;
+    }
+    return "chat";
   }
 
-  const params = new URLSearchParams(window.location.search);
-  const rawTool = params.get("tool");
-  if (rawTool === "chat" || rawTool === "image" || rawTool === "video" || rawTool === "voice") {
-    currentTool = rawTool;
-  }
+  function buildDemoResponse(toolKey, promptText) {
+    const cleanPrompt = promptText.trim();
+    const config = toolData[toolKey] || toolData.chat;
 
-  /**
-   * @param {ToolKey} tool
-   */
-  function loadTool(tool) {
-    currentTool = tool;
-    const info = toolData[tool];
-    titleEl.textContent = info.title;
-    descEl.textContent = info.desc;
-
-    tabBtns.forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.tool === tool);
-    });
-
-    chipsContainer.innerHTML = "";
-    info.chips.forEach((/** @type {string} */ text) => {
-      const chip = document.createElement("button");
-      chip.className = "chip";
-      chip.type = "button";
-      chip.textContent = text.length > 26 ? text.slice(0, 26) + "..." : text;
-      chip.addEventListener("click", () => {
-        promptInput.value = text;
-        promptInput.focus();
-      });
-      chipsContainer.appendChild(chip);
-    });
-  }
-
-  // 👇 Yahan se fetchAiReply shuru hota hai (loadTool ke neeche)
-  /**
-   * @param {ToolKey} tool
-   * @param {string} prompt
-   * @returns {Promise<string>}
-   */
-  async function fetchAiReply(tool, prompt) {
-    if (!GEMINI_API_KEY || GEMINI_API_KEY === "YOUR_GEMINI_API_KEY") {
-      return "⚠️ Pehle script.js mein apni API key lagao.";
-    }
-
-    const fullPrompt = `${toolData[tool].systemHint}\n\nUser Prompt: ${prompt}`;
-    const apiKey = GEMINI_API_KEY.trim();
-    const headers = {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey
-    };
-    const body = JSON.stringify({
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: fullPrompt }]
-        }
-      ]
-    });
-
-    async function callModel(/** @type {string} */ rawName) {
-      const cleanName = rawName.replace(/^models\//, "");
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${cleanName}:generateContent`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        body
-      });
-      const json = await res.json().catch(() => ({}));
-      return { res, json };
-    }
-
-    // 1. Pehle recommended model gemini-3.5-flash-lite try karo
-    const firstTry = await callModel("gemini-3.5-flash-lite");
-    if (firstTry.res.ok) {
-      const reply = firstTry.json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (reply) return reply;
-    }
-
-    // 2. Agar zaroorat pade toh models list se text model uthao
-    const listRes = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
-      method: "GET",
-      headers: { "x-goog-api-key": apiKey }
-    });
-
-    if (!listRes.ok) {
-      const msg = firstTry.json?.error?.message || `API Error: ${firstTry.res.status}`;
-      throw new Error(msg);
-    }
-
-    const listData = await listRes.json();
-    const models = Array.isArray(listData.models) ? listData.models : [];
-
-    const isTextModel = (/** @type {any} */ m) => {
-      const name = typeof m?.name === "string" ? m.name.toLowerCase() : "";
-      const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
-      const blocked = ["tts", "audio", "image", "imagen", "veo", "embedding", "aqa", "live"];
+    if (toolKey === "image") {
       return (
-        methods.includes("generateContent") &&
-        name.length > 0 &&
-        !blocked.some((word) => name.includes(word))
+        `[${config.title} — Demo Preview]\n` +
+        `Prompt: ${cleanPrompt}\n\n` +
+        `Enhanced Image Prompt:\n` +
+        `${cleanPrompt}, ultra-detailed composition, dramatic rim lighting, depth of field, high clarity, clean framing.`
       );
-    };
-
-    const picked =
-      models.find((/** @type {any} */ m) => isTextModel(m) && String(m.name).includes("3.5")) ||
-      models.find((/** @type {any} */ m) => isTextModel(m) && String(m.name).includes("flash-lite")) ||
-      models.find((/** @type {any} */ m) => isTextModel(m) && String(m.name).includes("flash")) ||
-      models.find((/** @type {any} */ m) => isTextModel(m));
-
-    if (!picked || typeof picked.name !== "string") {
-      const msg = firstTry.json?.error?.message || "Koi text-capable model nahi mila";
-      throw new Error(msg);
     }
 
-    const fallbackTry = await callModel(picked.name);
-    if (!fallbackTry.res.ok) {
-      const apiMsg = fallbackTry.json?.error?.message || `API Error: ${fallbackTry.res.status}`;
-      throw new Error(apiMsg);
+    if (toolKey === "video") {
+      return (
+        `[${config.title} — Demo Preview]\n` +
+        `Topic: ${cleanPrompt}\n\n` +
+        `1. Hook (0–3s): Attention-grabbing opening visual for "${cleanPrompt}".\n` +
+        `2. Main Scene (3–20s): Smooth transitions, clear pacing, and key highlights.\n` +
+        `3. Outro (20–30s): Strong closing line and call to action.`
+      );
     }
 
-    const reply = fallbackTry.json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    return reply || "Koi jawab nahi mila, dobara try karo.";
+    if (toolKey === "voice") {
+      return (
+        `[${config.title} — Demo Preview]\n` +
+        `Topic: ${cleanPrompt}\n\n` +
+        `Voiceover Script (Calm & Clear Tone):\n` +
+        `"Aaj hum baat karenge ${cleanPrompt} ke baare mein. Shuruat ek saaf aur seedhe vichar se karte hain taaki har baat aasani se samajh aaye."`
+      );
+    }
+
+    return (
+      `[${config.title} — Demo Preview]\n` +
+      `Prompt: ${cleanPrompt}\n\n` +
+      `Yeh ZYQORA AI ka demo output hai kyunki abhi API key blank rakhi gayi hai. ` +
+      `Aapke prompt "${cleanPrompt}" ke mutabik structured response yahan dikh raha hai.`
+    );
   }
 
+  async function fetchGeminiResponse(toolKey, promptText) {
+    const config = toolData[toolKey] || toolData.chat;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
 
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                text: `${config.systemHint}\n\nUser Prompt: ${promptText}`
+              }
+            ]
+          }
+        ]
+      })
+    });
 
+    if (!response.ok) {
+      throw new Error(`API Error (${response.status})`);
+    }
 
-  /**
-   * @returns {HistoryItem[]}
-   */
-  function getHistory() {
-    try {
-      return JSON.parse(localStorage.getItem("zyqora_history") || "[]");
-    } catch {
-      return [];
+    const data = await response.json();
+    const text =
+      data?.candidates?.[0]?.content?.parts
+        ?.map((part) => part.text || "")
+        .join("")
+        .trim() || "";
+
+    if (!text) {
+      throw new Error("Empty response from API");
+    }
+
+    return text;
+  }
+
+  function renderChips(toolKey) {
+    if (!quickChipsContainer) return;
+    const config = toolData[toolKey] || toolData.chat;
+    quickChipsContainer.innerHTML = "";
+
+    config.chips.forEach((chipText) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip-btn";
+      btn.textContent = chipText;
+      btn.addEventListener("click", () => {
+        if (promptInput) {
+          promptInput.value = chipText;
+          promptInput.focus();
+        }
+      });
+      quickChipsContainer.appendChild(btn);
+    });
+  }
+
+  function setActiveTool(toolKey) {
+    currentTool = toolData[toolKey] ? toolKey : "chat";
+    const config = toolData[currentTool];
+
+    toolCards.forEach((card) => {
+      const isMatch = card.dataset.tool === currentTool;
+      card.classList.toggle("active", isMatch);
+      card.setAttribute("aria-pressed", String(isMatch));
+    });
+
+    if (activeToolTitle) activeToolTitle.textContent = config.title;
+    if (activeToolDesc) activeToolDesc.textContent = config.desc;
+    renderChips(currentTool);
+  }
+
+  function setOutputText(text) {
+    if (!outputBox) return;
+    if ("value" in outputBox && outputBox.tagName === "TEXTAREA") {
+      outputBox.value = text;
+    } else {
+      outputBox.textContent = text;
     }
   }
 
-  /**
-   * @param {HistoryItem} item
-   */
-  function saveHistory(item) {
-    const history = getHistory();
-    history.unshift(item);
-    localStorage.setItem("zyqora_history", JSON.stringify(history.slice(0, 8)));
-    renderHistory();
+  function getOutputText() {
+    if (!outputBox) return "";
+    if ("value" in outputBox && outputBox.tagName === "TEXTAREA") {
+      return outputBox.value;
+    }
+    return outputBox.textContent || "";
   }
 
-  function renderHistory() {
-    const history = getHistory();
-    if (!history.length) {
-      historyList.innerHTML = `<p class="empty-msg">No outputs yet. Generate something above!</p>`;
+  function renderRecentOutputs() {
+    if (!recentOutputsList) return;
+    recentOutputsList.innerHTML = "";
+
+    historyItems.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "recent-item";
+
+      const meta = document.createElement("div");
+      meta.className = "recent-meta";
+      meta.textContent = `${item.toolLabel} • ${item.time}`;
+
+      const promptEl = document.createElement("p");
+      promptEl.className = "recent-prompt";
+      promptEl.textContent = `Prompt: ${item.prompt}`;
+
+      const outEl = document.createElement("p");
+      outEl.className = "recent-output";
+      outEl.textContent = item.output;
+
+      card.appendChild(meta);
+      card.appendChild(promptEl);
+      card.appendChild(outEl);
+      recentOutputsList.appendChild(card);
+    });
+  }
+
+  function addToRecentOutputs(toolKey, promptText, outputText) {
+    const config = toolData[toolKey] || toolData.chat;
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+
+    historyItems.unshift({
+      toolLabel: config.title,
+      prompt: promptText,
+      output: outputText,
+      time: nowTime
+    });
+
+    if (historyItems.length > 10) {
+      historyItems.pop();
+    }
+
+    renderRecentOutputs();
+  }
+
+  async function handleGenerate() {
+    const toolKey = getSelectedTool();
+    const promptText = promptInput ? promptInput.value.trim() : "";
+
+    if (!promptText) {
+      setOutputText("Pehle upar koi prompt ya sawal likhein.");
       return;
     }
 
-    historyList.innerHTML = "";
-    history.forEach((/** @type {HistoryItem} */ item) => {
-      const card = document.createElement("div");
-      card.className = "history-item";
-      card.innerHTML = `
-        <div class="history-meta">
-          <span>${item.tool}</span>
-          <span>${item.time}</span>
-        </div>
-        <div class="history-prompt"><strong>Prompt:</strong> ${item.prompt}</div>
-        <div class="history-output">${item.output}</div>
-      `;
-      historyList.appendChild(card);
+    if (generateBtn) {
+      generateBtn.disabled = true;
+      generateBtn.textContent = "Generating...";
+    }
+    setOutputText("Generating output...");
+
+    let finalOutput = "";
+
+    try {
+      if (!GEMINI_API_KEY.trim()) {
+        finalOutput = buildDemoResponse(toolKey, promptText);
+      } else {
+        finalOutput = await fetchGeminiResponse(toolKey, promptText);
+      }
+    } catch (err) {
+      finalOutput = buildDemoResponse(toolKey, promptText);
+    } finally {
+      setOutputText(finalOutput);
+      addToRecentOutputs(toolKey, promptText, finalOutput);
+      if (generateBtn) {
+        generateBtn.disabled = false;
+        generateBtn.textContent = "Generate";
+      }
+    }
+  }
+
+  toolCards.forEach((card) => {
+    card.addEventListener("click", () => {
+      setActiveTool(card.dataset.tool);
+    });
+  });
+
+  if (generateBtn) {
+    generateBtn.addEventListener("click", handleGenerate);
+  }
+
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      if (promptInput) promptInput.value = "";
+      setOutputText("");
+      if (promptInput) promptInput.focus();
     });
   }
 
-  tabBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nextTool = btn.dataset.tool;
-      if (nextTool === "chat" || nextTool === "image" || nextTool === "video" || nextTool === "voice") {
-        loadTool(nextTool);
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      const textToCopy = getOutputText().trim();
+      if (!textToCopy) return;
+
+      try {
+        await navigator.clipboard.writeText(textToCopy);
+        const oldLabel = copyBtn.textContent;
+        copyBtn.textContent = "Copied";
+        setTimeout(() => {
+          copyBtn.textContent = oldLabel || "Copy";
+        }, 1500);
+      } catch (_) {
+        // Fallback if clipboard permission is blocked
       }
     });
-  });
+  }
 
-  generateBtn.addEventListener("click", async () => {
-    const prompt = promptInput.value.trim();
-    if (!prompt) {
-      outputText.textContent = "Pehle upar kuch prompt likho ya kisi chip par tap karo!";
-      return;
-    }
-
-    generateBtn.disabled = true;
-    generateBtn.textContent = "Thinking...";
-    outputText.textContent = "ZYQORA AI soch raha hai...";
-
-    try {
-      const result = await fetchAiReply(currentTool, prompt);
-      outputText.textContent = result;
-
-      saveHistory({
-        tool: toolData[currentTool].title,
-        prompt: prompt,
-        output: result,
-        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      });
-    } catch (/** @type {any} */ err) {
-      outputText.textContent = `❌ Error: ${err?.message || "Unknown error"}. Internet ya API Key check karo.`;
-    } finally {
-      generateBtn.disabled = false;
-      generateBtn.textContent = "Generate";
-    }
-  });
-
-  clearBtn.addEventListener("click", () => {
-    promptInput.value = "";
-    outputText.textContent = "Your AI output will appear here...";
-  });
-
-  copyBtn.addEventListener("click", () => {
-    const text = outputText.textContent;
-    if (!text || text === "Your AI output will appear here...") return;
-    navigator.clipboard.writeText(text).then(() => {
-      copyBtn.textContent = "Copied!";
-      setTimeout(() => {
-        copyBtn.textContent = "Copy";
-      }, 1500);
-    });
-  });
-
-  loadTool(currentTool);
-  renderHistory();
+  setActiveTool(currentTool);
 });
-
